@@ -1,54 +1,291 @@
-# GTP-U tunnel simulator
 
-A C17 loopback lab for a small subset of 3GPP TS 29.281. Two processes exchange UDP datagrams over 127.0.0.1. No root privileges, radio equipment or external network needed for the demo.
+# GTP-U Tunnel Simulator
 
-## Run on Ubuntu or WSL Ubuntu
+A lightweight GTPv1-U tunnel simulator written in C17, inspired by the 3GPP TS 29.281 specification.
 
-    sudo apt update
-    sudo apt install build-essential python3
-    make test
+This project simulates user-plane communication between a gNodeB and a User Plane Function (UPF) using UDP sockets on the local loopback interface.
 
-The test starts and stops its own receiver on a temporary port. Look for "Unit tests PASS" and "Integration PASS". Use "make demo" to repeat just the two-process demo.
+## Overview
 
-For manual use, run each terminal from the project root.
+The project demonstrates fundamental concepts of telecom software development, network programming, binary protocol processing, packet encapsulation, and tunnel management.
 
-Terminal A
+```text
+gNodeB (Client)                         UPF (Server)
+      |                                      |
+      |-------- Echo Request -------------->|
+      |<------- Echo Response --------------|
+      |                                      |
+      |-------- G-PDU (TEID + Payload) ----->|
+      |                                      |
+      |                          Validate Packet
+      |                          Lookup TEID
+      |                          Update Counters
+```
 
-    ./build/upf | tee upf.log
+## Features
 
-Terminal B
+- GTPv1-U packet encoding and decoding
+- GTP-U Echo Request and Echo Response
+- G-PDU transmission and reception
+- TEID-based tunnel identification
+- IPv4 and UDP packet construction
+- IPv4 header checksum calculation and validation
+- Network Byte Order serialization
+- UDP socket programming
+- Per-tunnel packet and byte counters
+- Invalid packet detection and rejection
+- Timestamped event logging
+- Automated unit and integration testing
+- AddressSanitizer and UndefinedBehaviorSanitizer
+- GitHub Actions continuous integration
 
-    ./build/gnodeb echo
-    ./build/gnodeb send 1001 "Hello"
-    ./build/gnodeb send 1002 "LTE"
-    ./build/gnodeb send 1001 "5G"
-    ./build/gnodeb send 9999 "unknown"
+## Technologies
 
-Stop A with Ctrl+C. If port 2152 is occupied, run "export GTP_PORT=32152" in both shells before launching either program. Echo waits up to two seconds. Data has no acknowledgement. Verify receipt in A. The displayed byte count includes the inner IPv4 and UDP headers. Counters reset on restart. Use ASCII for readable logs. Nonprintable bytes display as dots. Maximum text length is 1464 bytes.
+| Technology | Purpose |
+|------------|---------|
+| C17 | Core implementation |
+| POSIX Sockets | Network communication |
+| UDP | Transport protocol |
+| GTPv1-U | Tunneling protocol |
+| IPv4 | Inner network packet |
+| Python 3 | Integration testing |
+| GCC | Compilation |
+| GNU Make | Build automation |
+| GitHub Actions | Continuous integration |
+| ASan / UBSan | Runtime error detection |
 
-## Design
+## Project Structure
 
-    gnodeb -> [GTP-U | IPv4 | UDP | text] via loopback UDP -> upf
-    gnodeb <- Echo Response matching the request sequence <- upf
+```text
+gtpu-tunnel-simulator/
+├── .github/
+│   └── workflows/
+│       └── test.yml
+├── include/
+│   ├── gtpu.h
+│   └── lab.h
+├── src/
+│   ├── gnodeb.c
+│   ├── upf.c
+│   ├── gtpu.c
+│   ├── network.c
+│   ├── tunnel.c
+│   └── logger.c
+├── tests/
+│   ├── unit.c
+│   └── integration.py
+├── .gitignore
+├── Makefile
+└── README.md
+```
 
-- src/gtpu.c serializes fields explicitly in network byte order. The decoder returns a borrowed view into the input buffer. It remains valid until that buffer is reused.
-- src/network.c creates the local endpoints. src/logger.c timestamps events on stdout.
-- src/tunnel.c looks up the static receiver TEIDs. src/upf.c updates per-tunnel counts only after validating the inner packet.
-- tests/unit.c checks byte vectors, bounds, invalid headers, IP checksum and tunnel lookup. tests/integration.py uses the Python standard library to exercise the compiled programs and compare a response with an independent byte vector.
+## Requirements
 
-## Protocol scope
+- Linux or WSL Ubuntu
+- GCC with C17 support
+- GNU Make
+- Python 3
 
-[3GPP TS 29.281 V18.1.0](https://www.etsi.org/deliver/etsi_ts/129200_129299/129281/18.01.00_60/ts_129281v180100p.pdf), clauses 4, 5, 7 and 8.
+Install the required dependencies:
 
-The lab accepts basic G-PDUs (flags 0x30, message type 255) with a nonzero TEID and a fixed IPv4/UDP profile. No IP options, fragments or UDP checksum. Echo uses flags 0x32, zero TEID, a sequence number and a Recovery IE in the response. Unsupported variants are dropped. No extension headers, QFI, dynamic tunnel setup, real traffic forwarding, complete N3 stack or production interoperability claims.
+```bash
+sudo apt update
+sudo apt install build-essential python3
+```
 
-## Diagnostics
+## Build
 
-- make clean removes compiled output. make rebuilds the applications.
-- make sanitize rebuilds and tests with GCC AddressSanitizer and UndefinedBehaviorSanitizer, then cleans on success. Run make again before manual use.
-- sudo apt install valgrind, then make clean and make valgrind for the unit binary.
-- Optional local capture during manual use with tcpdump installed, before sending messages
+Build the project using:
 
-      sudo tcpdump -i lo -s 0 -w demo.pcap 'udp port 2152'
+```bash
+make
+```
 
-  Stop with Ctrl+C and open demo.pcap in Wireshark. Filter with udp.port == 2152 and expand GTP, then the inner IP and UDP layers.
+The executable files will be generated in the `build/` directory:
+
+```text
+build/
+├── gnodeb
+└── upf
+```
+
+## Usage
+
+### Start the UPF Server
+
+Open the first terminal:
+
+```bash
+./build/upf
+```
+
+The UPF listens on:
+
+```text
+127.0.0.1:2152
+```
+
+### Start the gNodeB Client
+
+Open a second terminal and send an Echo Request:
+
+```bash
+./build/gnodeb echo
+```
+
+Send a G-PDU through an existing tunnel:
+
+```bash
+./build/gnodeb send 1001 "Hello"
+./build/gnodeb send 1002 "LTE"
+./build/gnodeb send 1001 "5G"
+```
+
+Test an unknown TEID:
+
+```bash
+./build/gnodeb send 9999 "unknown"
+```
+
+### Example UPF Output
+
+```text
+READY 127.0.0.1:2152 TEIDs=1001,1002
+
+Echo Response seq=4660
+
+G-PDU TEID=1001 packets=1 bytes=33 text=Hello
+G-PDU TEID=1002 packets=1 bytes=31 text=LTE
+G-PDU TEID=1001 packets=2 bytes=63 text=5G
+
+DROP unknown TEID=9999
+```
+
+Timestamps are omitted for readability. Echo sequence numbers vary between runs.
+
+## Packet Architecture
+
+```text
++------------+-----------+------------+------------+-----------+---------+
+| Outer IPv4 | Outer UDP | GTP-U      | Inner IPv4 | Inner UDP | Payload |
++------------+-----------+------------+------------+-----------+---------+
+```
+
+The application constructs the GTP-U message and its inner IPv4/UDP packet. The operating system handles the outer IPv4 and UDP headers.
+
+The basic GTP-U header contains:
+
+| Field | Size |
+|-------|------|
+| Flags | 1 byte |
+| Message Type | 1 byte |
+| Length | 2 bytes |
+| TEID | 4 bytes |
+
+The maximum supported text payload is 1464 bytes.
+
+## Testing
+
+Run all unit and integration tests:
+
+```bash
+make test
+```
+
+Expected result:
+
+```text
+Unit tests PASS
+Integration PASS
+```
+
+The tests cover:
+
+- GTP-U packet serialization
+- GTP-U packet parsing
+- Echo Request and Response validation
+- Invalid packet rejection
+- IPv4 checksum validation
+- TEID lookup
+- Per-tunnel traffic accounting
+- End-to-end UDP communication
+
+## Memory and Runtime Analysis
+
+Run AddressSanitizer and UndefinedBehaviorSanitizer:
+
+```bash
+make sanitize
+```
+
+Run Valgrind on the unit tests:
+
+```bash
+sudo apt install valgrind
+make valgrind
+```
+
+## Continuous Integration
+
+The project uses GitHub Actions to automate build and test execution.
+
+The CI workflow is defined in:
+
+```text
+.github/workflows/test.yml
+```
+
+Local unit tests, integration tests, sanitizer tests, and the GitHub Actions workflow have passed successfully.
+
+## Makefile Commands
+
+| Command | Description |
+|---------|-------------|
+| `make` | Build the project |
+| `make test` | Run all tests |
+| `make demo` | Run the integration demonstration |
+| `make sanitize` | Run ASan and UBSan tests |
+| `make valgrind` | Run memory analysis on unit tests |
+| `make clean` | Remove build artifacts |
+
+## Technical Skills Demonstrated
+
+- Low-level C programming
+- Telecom protocol implementation
+- Linux network programming
+- Binary packet serialization and deserialization
+- Bitwise operations
+- Pointer and buffer management
+- Network Byte Order
+- Protocol validation
+- Automated software testing
+- Debugging and runtime error detection
+- Git and CI workflows
+
+## Limitations
+
+This project is an educational implementation of a limited subset of GTPv1-U.
+
+It does not currently implement:
+
+- Dynamic tunnel establishment
+- GTP-U extension headers
+- QoS Flow Identifier (QFI)
+- PFCP control-plane integration
+- Real IP traffic forwarding
+- Full 5G N3 interface functionality
+
+It is not intended to replace a production-ready UPF or a complete GTP-U protocol stack.
+
+## Future Improvements
+
+- Dynamic tunnel management
+- GTP-U extension header support
+- QFI support
+- Packet capture and Wireshark analysis
+- PFCP integration
+- Performance optimization
+
+## Reference
+
+- [3GPP TS 29.281 - GTPv1-U Specification](https://www.etsi.org/deliver/etsi_ts/129200_129299/129281/18.01.00_60/ts_129281v180100p.pdf)
